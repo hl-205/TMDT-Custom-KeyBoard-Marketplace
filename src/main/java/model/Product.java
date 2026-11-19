@@ -27,6 +27,11 @@ public class Product {
     private String mountType;
     private String imageUrl;
 
+    // Bổ sung các trường còn thiếu cho chức năng lọc và AI Consultant
+    private String switchType;
+    private String actuationForce;
+    private String pinType;
+
     // Thông tin Shop đi kèm sản phẩm
     private String shopName;
     private String shopAvatarText;
@@ -37,7 +42,6 @@ public class Product {
     private int shopFollowers;
     private int shopResponseRate;
     private String shopResponseTime;
-
 
     public String getImageUrl() {
         return imageUrl;
@@ -201,6 +205,15 @@ public class Product {
     public void setLayout(String layout) { this.layout = layout; }
     public String getMountType() { return mountType; }
     public void setMountType(String mountType) { this.mountType = mountType; }
+
+    // Getter/Setter cho SwitchType, ActuationForce, PinType
+    public String getSwitchType() { return switchType; }
+    public void setSwitchType(String switchType) { this.switchType = switchType; }
+    public String getActuationForce() { return actuationForce; }
+    public void setActuationForce(String actuationForce) { this.actuationForce = actuationForce; }
+    public String getPinType() { return pinType; }
+    public void setPinType(String pinType) { this.pinType = pinType; }
+
     public String getShopName() { return shopName; }
     public void setShopName(String shopName) { this.shopName = shopName; }
     public String getShopAvatarText() { return shopAvatarText; }

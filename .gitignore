@@ -19,3 +19,8 @@ target/
 src/main/resources/config.properties
 .env
 src/main/resources/vnpay.properties
+# Chặn thêm các file bí mật phổ biến
+.env.*
+*.pem
+*.key
+!*.example

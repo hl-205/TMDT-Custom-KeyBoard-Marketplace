@@ -3,13 +3,31 @@ package util;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
+import java.io.InputStream;
 import java.util.Properties;
 import java.util.Random;
 
 public class EmailUtils {
-    // THAY EMAIL VÀ MẬT KHẨU ỨNG DỤNG (16 KÝ TỰ) CỦA BẠN VÀO ĐÂY:
-    private static final String SENDER_EMAIL = "hoanglong280305@gmail.com";
-    private static final String APP_PASSWORD = "***REMOVED***";
+
+    private static String getConfig(String name) {
+        String env = System.getenv(name);
+        if (env != null && !env.isBlank()) {
+            return env.trim();
+        }
+        try (InputStream input = Thread.currentThread().getContextClassLoader().getResourceAsStream("config.properties")) {
+            if (input != null) {
+                Properties prop = new Properties();
+                prop.load(input);
+                String value = prop.getProperty(name);
+                if (value != null && !value.isBlank()) {
+                    return value.trim();
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return "";
+    }
 
     public static String generateOTP() {
         Random rnd = new Random();
@@ -24,13 +42,15 @@ public class EmailUtils {
         System.out.println(">>> MÃ XÁC THỰC 6 SỐ CỦA BẠN LÀ: " + otpCode + " <<<");
         System.out.println("==================================================");
 
-        if (SENDER_EMAIL.equals("your-email@gmail.com") || APP_PASSWORD.contains("xxxx")) {
-            System.out.println("[CẢNH BÁO] Bạn chưa điền SENDER_EMAIL và APP_PASSWORD thật trong EmailUtils.java nên hệ thống chưa gửi qua Gmail.");
+        final String senderEmail = getConfig("MAIL_USER");
+        // Tự động xóa khoảng trắng nếu copy App Password dạng "abcd efgh ijkl mnop"
+        final String appPassword = getConfig("MAIL_APP_PASSWORD").replaceAll("\\s+", "");
+
+        if (senderEmail.isBlank() || appPassword.isBlank()) {
+            System.out.println("[CẢNH BÁO] Chưa khai báo MAIL_USER / MAIL_APP_PASSWORD trong config.properties "
+                    + "nên hệ thống chưa gửi qua Gmail. Dùng mã OTP in ở trên để test.");
             return false;
         }
-
-        // Tự động xóa khoảng trắng nếu người dùng copy App Password dạng "abcd efgh ijkl mnop"
-        final String cleanAppPassword = APP_PASSWORD.replaceAll("\\s+", "");
 
         Properties props = new Properties();
         props.put("mail.smtp.auth", "true");
@@ -43,13 +63,13 @@ public class EmailUtils {
         Session session = Session.getInstance(props, new Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {
-                return new PasswordAuthentication(SENDER_EMAIL.trim(), cleanAppPassword);
+                return new PasswordAuthentication(senderEmail, appPassword);
             }
         });
 
         try {
             MimeMessage message = new MimeMessage(session);
-            message.setFrom(new InternetAddress(SENDER_EMAIL.trim(), "KeebHub Marketplace", "UTF-8"));
+            message.setFrom(new InternetAddress(senderEmail, "KeebHub Marketplace", "UTF-8"));
             message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(toEmail.trim()));
             message.setSubject("[KeebHub] Mã xác thực OTP: " + otpCode, "UTF-8");
 

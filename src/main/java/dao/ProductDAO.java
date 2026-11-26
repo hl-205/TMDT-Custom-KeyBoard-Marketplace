@@ -934,6 +934,12 @@ public class ProductDAO {
         p.setSupportCustom(rs.getInt("support_custom") == 1);
         p.setLayout(rs.getString("layout"));
         p.setMountType(rs.getString("mount_type"));
+
+        // Cập nhật lấy dữ liệu
+        try { p.setSwitchType(rs.getString("switch_type")); } catch (Exception ignored) {}
+        try { p.setActuationForce(rs.getString("actuation_force")); } catch (Exception ignored) {}
+        try { p.setPinType(rs.getString("pin_type")); } catch (Exception ignored) {}
+
         return p;
     }
 }

@@ -15,8 +15,8 @@ public class VNPayConfig {
 
     public static String VNP_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
     public static String VNP_RETURN_URL = "/vnpay-return";
-    public static String VNP_TMN_CODE = "CGXZLS0Z";
-    public static String VNP_HASH_SECRET = "XNBCJFAKAZQSGTARRLGCHVZWCIOIGSHN";
+    public static String VNP_TMN_CODE = "";
+    public static String VNP_HASH_SECRET = "";
     public static String VNP_API_URL = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction";
 
     static {

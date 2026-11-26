@@ -39,7 +39,6 @@
 
 <main class="container home-page">
     <div class="hero-top-grid">
-        <!-- Cột danh mục bên trái lấy số lượng thật từ bảng categories & products -->
         <aside class="sidebar-categories">
             <ul class="sidebar-list">
                 <% for (int i = 0; i < categories.size(); i++) {
@@ -152,7 +151,6 @@
         </div>
     </div>
 
-    <!-- Danh mục nổi bật lấy trực tiếp từ bảng categories -->
     <section class="home-section">
         <div class="section-head">
             <h3>Danh mục nổi bật</h3>
@@ -213,7 +211,6 @@
         </div>
     </section>
 
-    <!-- Flash Sale có đồng hồ đếm ngược thực tế từng giây -->
     <div class="flash-sale-banner">
         <div>
             <span class="fs-subtitle">FLASH SALE ĐANG DIỄN RA</span>
@@ -228,7 +225,6 @@
         </div>
     </div>
 
-    <!-- Sản phẩm bán chạy lấy trực tiếp Top 12 từ Database -->
     <section class="home-section">
         <div class="section-head">
             <h3>Sản phẩm bán chạy nhất</h3>
@@ -269,7 +265,6 @@
         </div>
     </section>
 
-    <!-- Xưởng gia công uy tín lấy trực tiếp từ bảng shops -->
     <section class="home-section">
         <div class="section-head">
             <h3>Xưởng gia công & Gian hàng tiêu biểu</h3>
@@ -295,38 +290,165 @@
             <% } %>
         </div>
     </section>
+
+    <!-- Nút nổi gọi Chatbot AI -->
+    <button id="aiChatToggleBtn" onclick="toggleAiChat()" style="position:fixed;bottom:30px;right:30px;background:linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%);color:#fff;border:none;padding:14px;border-radius:50%;box-shadow:0 10px 25px rgba(37,99,235,0.4);cursor:pointer;z-index:9999;width:60px;height:60px;display:flex;align-items:center;justify-content:center;font-size:24px;transition:transform 0.2s;">
+        ✨
+    </button>
+
+    <!-- Khung Chatbot -->
+    <div id="aiChatWindow" style="display:none;position:fixed;bottom:100px;right:30px;width:380px;height:550px;background:#fff;border-radius:16px;box-shadow:0 15px 40px rgba(0,0,0,0.15);z-index:9999;flex-direction:column;overflow:hidden;border:1px solid #E2E8F0;">
+        <div style="background:linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%);color:#fff;padding:16px;display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <div style="width:36px;height:36px;background:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;">🤖</div>
+                <div>
+                    <strong style="display:block;font-size:15px;line-height:1.2;">KeebHub AI</strong>
+                    <span style="font-size:11px;opacity:0.8;">Trợ lý tư vấn phím cơ trực tuyến</span>
+                </div>
+            </div>
+            <button onclick="toggleAiChat()" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;">✕</button>
+        </div>
+
+        <div id="aiChatMessages" style="flex:1;padding:16px;overflow-y:auto;background:#F8FAFC;display:flex;flex-direction:column;gap:12px;font-size:14px;">
+            <div style="display:flex;gap:8px;">
+                <div style="width:28px;height:28px;background:#DBEAFE;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;">🤖</div>
+                <div style="background:#fff;padding:12px;border-radius:0 12px 12px 12px;border:1px solid #E2E8F0;color:#1E293B;max-width:85%;line-height:1.5;">
+                    Chào bạn! Mình là AI của KeebHub. Bạn cần giải thích thuật ngữ (Linear, Tactile, Gasket...) hay cần tư vấn cấu hình bàn phím với ngân sách bao nhiêu?
+                </div>
+            </div>
+        </div>
+
+        <form id="aiChatForm" style="display:flex;padding:12px;background:#fff;border-top:1px solid #E2E8F0;gap:8px;">
+            <input type="text" id="aiChatInput" placeholder="Nhập câu hỏi của bạn..." autocomplete="off" required
+                   style="flex:1;padding:10px 14px;border:1px solid #CBD5E1;border-radius:20px;outline:none;font-family:inherit;">
+            <button type="submit" id="aiChatSendBtn" style="background:#3B82F6;color:#fff;border:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+                ➤
+            </button>
+        </form>
+    </div>
 </main>
 
 <jsp:include page="includes/footer.jsp" />
 
 <script>
-    // Đồng hồ đếm ngược Flash Sale và Giữ chỗ tồn kho chạy thực tế từng giây
+    // Đồng hồ đếm ngược Flash Sale và Giữ chỗ
     document.addEventListener("DOMContentLoaded", function() {
         let fsTotalSec = 4 * 3600 + 12 * 60 + 38;
         const hEl = document.getElementById("fsHours");
         const mEl = document.getElementById("fsMinutes");
         const sEl = document.getElementById("fsSeconds");
-
         let holdTotalSec = 14 * 60 + 22;
         const holdEl = document.getElementById("homeHoldTimer");
 
         setInterval(function() {
             if (fsTotalSec > 0) {
                 fsTotalSec--;
-                const h = Math.floor(fsTotalSec / 3600);
-                const m = Math.floor((fsTotalSec % 3600) / 60);
-                const s = fsTotalSec % 60;
-                if (hEl) hEl.textContent = String(h).padStart(2, '0');
-                if (mEl) mEl.textContent = String(m).padStart(2, '0');
-                if (sEl) sEl.textContent = String(s).padStart(2, '0');
+                if (hEl) hEl.textContent = String(Math.floor(fsTotalSec / 3600)).padStart(2, '0');
+                if (mEl) mEl.textContent = String(Math.floor((fsTotalSec % 3600) / 60)).padStart(2, '0');
+                if (sEl) sEl.textContent = String(fsTotalSec % 60).padStart(2, '0');
             }
             if (holdTotalSec > 0) {
                 holdTotalSec--;
-                const hm = Math.floor(holdTotalSec / 60);
-                const hs = holdTotalSec % 60;
-                if (holdEl) holdEl.textContent = String(hm).padStart(2, '0') + ":" + String(hs).padStart(2, '0');
+                if (holdEl) holdEl.textContent = String(Math.floor(holdTotalSec / 60)).padStart(2, '0') + ":" + String(holdTotalSec % 60).padStart(2, '0');
             }
         }, 1000);
+    });
+
+    // --- LOGIC CHATBOT AI ---
+    function toggleAiChat() {
+        const win = document.getElementById('aiChatWindow');
+        win.style.display = (win.style.display === 'none' || win.style.display === '') ? 'flex' : 'none';
+    }
+
+    function appendMessage(text, isUser, isHtml = false) {
+        const msgContainer = document.getElementById('aiChatMessages');
+        const wrapper = document.createElement('div');
+        wrapper.style.display = 'flex';
+        wrapper.style.gap = '8px';
+        wrapper.style.alignItems = 'flex-start';
+
+        let contentHtml = '';
+        if (isUser) {
+            wrapper.style.flexDirection = 'row-reverse';
+            // Dùng cộng chuỗi thuần túy để tránh lỗi JSP EL
+            contentHtml = '<div style="background:#3B82F6;color:#fff;padding:10px 14px;border-radius:12px 0 12px 12px;max-width:85%;line-height:1.5;word-wrap:break-word;">' + text + '</div>';
+        } else {
+            const safeText = isHtml ? text : text.split('\n').join('<br>');
+            const avatar = '<div style="width:28px;height:28px;background:#DBEAFE;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;">🤖</div>';
+            const bubble = '<div style="background:#fff;padding:10px 14px;border-radius:0 12px 12px 12px;border:1px solid #E2E8F0;color:#1E293B;max-width:85%;line-height:1.5;word-wrap:break-word;">' + safeText + '</div>';
+            contentHtml = avatar + bubble;
+        }
+
+        wrapper.innerHTML = contentHtml;
+        msgContainer.appendChild(wrapper);
+        msgContainer.scrollTop = msgContainer.scrollHeight;
+    }
+
+    document.getElementById('aiChatForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const input = document.getElementById('aiChatInput');
+        const sendBtn = document.getElementById('aiChatSendBtn');
+        const msg = input.value.trim();
+        if (!msg) return;
+
+        appendMessage(msg, true);
+        input.value = '';
+        input.disabled = true;
+        sendBtn.disabled = true;
+
+        const loadingId = 'loading-' + Date.now();
+        const msgContainer = document.getElementById('aiChatMessages');
+        const loadHtml = '<div id="' + loadingId + '" style="display:flex;gap:8px;"><div style="width:28px;height:28px;background:#DBEAFE;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;">🤖</div><div style="background:#fff;padding:10px 14px;border-radius:0 12px 12px 12px;border:1px solid #E2E8F0;color:#64748B;">Đang suy nghĩ...</div></div>';
+        msgContainer.insertAdjacentHTML('beforeend', loadHtml);
+        msgContainer.scrollTop = msgContainer.scrollHeight;
+
+        const data = new URLSearchParams();
+        data.append('message', msg);
+
+        fetch('<%=request.getContextPath()%>/api/chat', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: data
+        })
+            .then(res => res.json())
+            .then(data => {
+                input.disabled = false;
+                sendBtn.disabled = false;
+                document.getElementById(loadingId).remove();
+                input.focus();
+
+                if (data.success) {
+                    let replyText = data.reply;
+                    replyText = replyText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+
+                    const comboRegex = /\[COMBO:(\d+),(\d+),(\d+)\]/;
+                    const match = replyText.match(comboRegex);
+
+                    if (match) {
+                        replyText = replyText.replace(comboRegex, '');
+                        const kitId = match[1];
+                        const switchId = match[2];
+                        const keycapId = match[3];
+
+                        const linkHtml = '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1;">' +
+                            '<a href="<%=request.getContextPath()%>/custom-builder?kitId=' + kitId + '&switchId=' + switchId + '&keycapId=' + keycapId + '" ' +
+                            'style="display:block;background:#EA580C;color:#fff;text-align:center;padding:10px;border-radius:8px;text-decoration:none;font-weight:700;">' +
+                            '⚙️ Nạp cấu hình này vào Custom Builder</a></div>';
+
+                        appendMessage(replyText + linkHtml, false, true);
+                    } else {
+                        appendMessage(replyText, false, true);
+                    }
+                } else {
+                    appendMessage(data.reply, false);
+                }
+            })
+            .catch(err => {
+                input.disabled = false;
+                sendBtn.disabled = false;
+                document.getElementById(loadingId).remove();
+                appendMessage("Lỗi kết nối hoặc AI phản hồi quá lâu. Hãy thử lại.", false);
+            });
     });
 </script>
 </body>

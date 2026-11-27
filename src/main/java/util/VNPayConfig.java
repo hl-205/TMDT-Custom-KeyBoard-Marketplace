@@ -13,14 +13,15 @@ import java.util.*;
 
 public class VNPayConfig {
 
-    public static String VNP_PAY_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
+    public static String VNP_PAY_URL = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html";
     public static String VNP_RETURN_URL = "/vnpay-return";
-    public static String VNP_TMN_CODE = "";
-    public static String VNP_HASH_SECRET = "";
+    // Dán mã TmnCode (8 ký tự) và HashSecret từ email VNPAY Sandbox vào đây:
+    public static String VNP_TMN_CODE = "GBP5J0O8";
+    public static String VNP_HASH_SECRET = "LHWJXMRGBLOEXGWAKQBJFSTXJDAFQTAI";
     public static String VNP_API_URL = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction";
 
     static {
-        // Tự động nạp thông số từ vnpay.properties nếu có
+        // Tự động nạp thông số từ src/main/resources/vnpay.properties nếu có
         try (InputStream in = VNPayConfig.class.getClassLoader().getResourceAsStream("vnpay.properties")) {
             if (in != null) {
                 Properties prop = new Properties();
@@ -38,11 +39,20 @@ public class VNPayConfig {
                     VNP_RETURN_URL = prop.getProperty("vnp_ReturnUrl").trim();
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean isConfigured() {
+        return VNP_TMN_CODE != null
+                && VNP_TMN_CODE.trim().length() == 8
+                && !VNP_TMN_CODE.startsWith("DIEN_")
+                && VNP_HASH_SECRET != null
+                && !VNP_HASH_SECRET.isBlank()
+                && !VNP_HASH_SECRET.startsWith("DIEN_");
     }
 
     public static String md5(String message) {
-        String digest = null;
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
             byte[] hash = md.digest(message.getBytes(StandardCharsets.UTF_8));
@@ -50,15 +60,13 @@ public class VNPayConfig {
             for (byte b : hash) {
                 sb.append(String.format("%02x", b & 0xff));
             }
-            digest = sb.toString();
+            return sb.toString();
         } catch (NoSuchAlgorithmException ex) {
-            digest = "";
+            return "";
         }
-        return digest;
     }
 
     public static String sha256(String message) {
-        String digest = null;
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] hash = md.digest(message.getBytes(StandardCharsets.UTF_8));
@@ -66,11 +74,10 @@ public class VNPayConfig {
             for (byte b : hash) {
                 sb.append(String.format("%02x", b & 0xff));
             }
-            digest = sb.toString();
+            return sb.toString();
         } catch (NoSuchAlgorithmException ex) {
-            digest = "";
+            return "";
         }
-        return digest;
     }
 
     // Thuật toán chuẩn HmacSHA512 của VNPay
@@ -80,7 +87,7 @@ public class VNPayConfig {
                 throw new NullPointerException();
             }
             final Mac hmac512 = Mac.getInstance("HmacSHA512");
-            byte[] hmacKeyBytes = key.getBytes(StandardCharsets.UTF_8);
+            byte[] hmacKeyBytes = key.trim().getBytes(StandardCharsets.UTF_8);
             final SecretKeySpec secretKey = new SecretKeySpec(hmacKeyBytes, "HmacSHA512");
             hmac512.init(secretKey);
             byte[] dataBytes = data.getBytes(StandardCharsets.UTF_8);
@@ -127,7 +134,7 @@ public class VNPayConfig {
         StringBuilder sb = new StringBuilder();
         for (String fieldName : fieldNames) {
             String fieldValue = fields.get(fieldName);
-            if ((fieldValue != null) && (!fieldValue.isEmpty())) {
+            if (fieldValue != null && !fieldValue.isEmpty()) {
                 if (sb.length() > 0) {
                     sb.append('&');
                 }
@@ -144,7 +151,7 @@ public class VNPayConfig {
         StringBuilder sb = new StringBuilder();
         for (String fieldName : fieldNames) {
             String fieldValue = fields.get(fieldName);
-            if ((fieldValue != null) && (!fieldValue.isEmpty())) {
+            if (fieldValue != null && !fieldValue.isEmpty()) {
                 if (sb.length() > 0) {
                     sb.append('&');
                 }
@@ -154,4 +161,3 @@ public class VNPayConfig {
         return hmacSHA512(VNP_HASH_SECRET, sb.toString());
     }
 }
-

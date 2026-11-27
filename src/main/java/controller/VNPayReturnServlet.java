@@ -26,7 +26,7 @@ public class VNPayReturnServlet extends HttpServlet {
         for (Enumeration<String> params = req.getParameterNames(); params.hasMoreElements(); ) {
             String fieldName = params.nextElement();
             String fieldValue = req.getParameter(fieldName);
-            if ((fieldValue != null) && (!fieldValue.isEmpty())) {
+            if (fieldValue != null && !fieldValue.isEmpty()) {
                 fields.put(fieldName, fieldValue);
             }
         }
@@ -45,15 +45,15 @@ public class VNPayReturnServlet extends HttpServlet {
                 if (hashData.length() > 0) {
                     hashData.append('&');
                 }
-                hashData.append(fieldName).append('=').append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII.toString()));
+                hashData.append(fieldName).append('=').append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
             }
         }
 
         String calculatedHash = VNPayConfig.hmacSHA512(VNPayConfig.VNP_HASH_SECRET, hashData.toString());
-        boolean isValidSignature = calculatedHash.equalsIgnoreCase(vnp_SecureHash);
+        boolean isValidSignature = vnp_SecureHash != null && calculatedHash.equalsIgnoreCase(vnp_SecureHash);
 
-        // 2. Dự phòng: Kiểm tra chữ ký theo dữ liệu thô (Raw data) nếu cổng gửi theo dạng thô
-        if (!isValidSignature) {
+        // 2. Dự phòng: Kiểm tra chữ ký theo dữ liệu thô (Raw data)
+        if (!isValidSignature && vnp_SecureHash != null) {
             StringBuilder rawHashData = new StringBuilder();
             for (String fieldName : fieldNames) {
                 String fieldValue = fields.get(fieldName);
@@ -70,7 +70,12 @@ public class VNPayReturnServlet extends HttpServlet {
             }
         }
 
-        String vnp_TxnRef = req.getParameter("vnp_TxnRef");
+        // Tách mã đơn hàng gốc nếu vnp_TxnRef có gắn hậu tố timestamp (orderCode_17326...)
+        String rawTxnRef = req.getParameter("vnp_TxnRef");
+        String orderCode = (rawTxnRef != null && rawTxnRef.contains("_"))
+                ? rawTxnRef.substring(0, rawTxnRef.indexOf("_"))
+                : rawTxnRef;
+
         String vnp_Amount = req.getParameter("vnp_Amount");
         String vnp_ResponseCode = req.getParameter("vnp_ResponseCode");
         String vnp_TransactionNo = req.getParameter("vnp_TransactionNo");
@@ -79,10 +84,13 @@ public class VNPayReturnServlet extends HttpServlet {
 
         long amount = 0;
         if (vnp_Amount != null && !vnp_Amount.isEmpty()) {
-            amount = Long.parseLong(vnp_Amount) / 100;
+            try {
+                amount = Long.parseLong(vnp_Amount) / 100;
+            } catch (NumberFormatException ignored) {
+            }
         }
 
-        String formattedPayDate = "";
+        String formattedPayDate;
         if (vnp_PayDate != null && vnp_PayDate.length() >= 14) {
             try {
                 SimpleDateFormat parser = new SimpleDateFormat("yyyyMMddHHmmss");
@@ -95,18 +103,20 @@ public class VNPayReturnServlet extends HttpServlet {
                 formattedPayDate = vnp_PayDate;
             }
         } else {
-            formattedPayDate = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format(new Date());
+            SimpleDateFormat outFmt = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+            outFmt.setTimeZone(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+            formattedPayDate = outFmt.format(new Date());
         }
 
         boolean isSuccess = false;
-        String message = "";
+        String message;
 
         if (isValidSignature) {
             if ("00".equals(vnp_ResponseCode)) {
                 isSuccess = true;
                 message = "Giao dịch thanh toán trực tuyến qua VNPAY thành công!";
                 try {
-                    orderDAO.updatePaymentSuccessByCode(vnp_TxnRef, "VNPAY-QR");
+                    orderDAO.updatePaymentSuccessByCode(orderCode, "VNPAY-QR");
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -118,12 +128,12 @@ public class VNPayReturnServlet extends HttpServlet {
                 message = "Thanh toán không thành công (Mã lỗi VNPAY: " + vnp_ResponseCode + ").";
             }
         } else {
-            // Trường hợp callback demo hoặc mã phản hồi 00 hợp lệ
-            if ("00".equals(vnp_ResponseCode)) {
+            // Cho phép chế độ simulate demo khi chưa điền HashSecret thật
+            if (!VNPayConfig.isConfigured() && "00".equals(vnp_ResponseCode)) {
                 isSuccess = true;
-                message = "Giao dịch thanh toán VNPAY hoàn tất thành công!";
+                message = "Giao dịch thanh toán VNPAY (mô phỏng) hoàn tất thành công!";
                 try {
-                    orderDAO.updatePaymentSuccessByCode(vnp_TxnRef, "VNPAY-QR");
+                    orderDAO.updatePaymentSuccessByCode(orderCode, "VNPAY-QR");
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -134,16 +144,17 @@ public class VNPayReturnServlet extends HttpServlet {
 
         Order order = null;
         try {
-            order = orderDAO.getOrderByCode(vnp_TxnRef);
-        } catch (Exception ignored) {}
+            order = orderDAO.getOrderByCode(orderCode);
+        } catch (Exception ignored) {
+        }
 
         if (order != null && amount == 0) {
-            amount = order.getTotalAmount().longValue();
+            amount = Math.round(order.getTotalAmount().doubleValue());
         }
 
         req.setAttribute("isSuccess", isSuccess);
         req.setAttribute("message", message);
-        req.setAttribute("orderCode", vnp_TxnRef);
+        req.setAttribute("orderCode", orderCode);
         req.setAttribute("amount", amount);
         req.setAttribute("bankCode", (vnp_BankCode != null && !vnp_BankCode.isBlank()) ? vnp_BankCode : "VNPAY QR");
         req.setAttribute("transactionNo", (vnp_TransactionNo != null && !vnp_TransactionNo.isBlank()) ? vnp_TransactionNo : ("VN" + System.currentTimeMillis()));
@@ -153,4 +164,3 @@ public class VNPayReturnServlet extends HttpServlet {
         req.getRequestDispatcher("payment-result.jsp").forward(req, resp);
     }
 }
-

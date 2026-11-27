@@ -86,7 +86,7 @@ public class UserDAO {
         String l = (lastName != null && !lastName.isBlank()) ? lastName.trim() : "Member";
         String randomPassword = "GOOGLE_" + UUID.randomUUID().toString().substring(0, 12);
 
-        boolean created = registerUser(f, l, email.trim(), "", randomPassword);
+        boolean created = registerUser(f, l, email.trim(), null, randomPassword);
         if (created) {
             return getUserByEmail(email);
         }
@@ -188,7 +188,11 @@ public class UserDAO {
             ps.setString(1, firstName != null ? firstName.trim() : "");
             ps.setString(2, lastName != null ? lastName.trim() : "");
             ps.setString(3, email.trim());
-            ps.setString(4, phone != null ? phone.trim() : "");
+            if (phone == null || phone.isBlank()) {
+                ps.setNull(4, Types.VARCHAR);
+            } else {
+                ps.setString(4, phone.trim());
+            }
             ps.setString(5, password);
             ps.setString(6, avatar);
             return ps.executeUpdate() > 0;

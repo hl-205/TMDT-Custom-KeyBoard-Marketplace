@@ -99,13 +99,18 @@ public class AdminServlet extends HttpServlet {
                     }
 
                     int savedId = dao.saveUser(id, firstName, lastName, email, password, role, status);
-                    sendJson(resp, true, "Đã lưu người dùng thành công.", savedId, dao.getStats(), null);
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("users", dao.getUsers());
+                    extra.put("shopsFull", dao.getShopsFull());
+                    sendJson(resp, true, "Đã lưu người dùng thành công.", savedId, dao.getStats(), extra);
                 }
                 case "deleteUser" -> {
                     if (id <= 0) throw new IllegalArgumentException("Thiếu ID người dùng cần xóa.");
                     if (id == currentUserId(req)) throw new IllegalArgumentException("Bạn không thể xóa tài khoản đang đăng nhập.");
                     dao.deleteUser(id);
-                    sendJson(resp, true, "Đã xóa người dùng và các dữ liệu liên quan thành công.", id, dao.getStats(), null);
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("shopsFull", dao.getShopsFull());
+                    sendJson(resp, true, "Đã xóa người dùng và các dữ liệu liên quan thành công.", id, dao.getStats(), extra);
                 }
                 case "saveProduct" -> {
                     String name = required(req, "name", "Tên sản phẩm");
@@ -114,14 +119,65 @@ public class AdminServlet extends HttpServlet {
                     if (sku.length() > 100) throw new IllegalArgumentException("Mã SKU tối đa 100 ký tự.");
                     int shopId = positiveInt(req.getParameter("shop_id"), "Cửa hàng");
                     int categoryId = positiveInt(req.getParameter("category_id"), "Danh mục");
-                    String status = oneOf(req.getParameter("status"), PRODUCT_STATUS, "Trạng thái");
+                    // Thêm mới: luôn "chờ duyệt". Chỉ khi sửa mới nhận trạng thái từ form.
+                    String status = id > 0 ? oneOf(req.getParameter("status"), PRODUCT_STATUS, "Trạng thái") : "PENDING";
                     long price = nonNegativeLong(req.getParameter("price"), "Giá bán");
                     if (price > MAX_MONEY) throw new IllegalArgumentException("Giá bán vượt giới hạn cho phép.");
                     long stockValue = nonNegativeLong(req.getParameter("stock"), "Tồn kho");
                     if (stockValue > Integer.MAX_VALUE) throw new IllegalArgumentException("Số lượng tồn kho quá lớn.");
 
-                    int savedId = dao.saveProduct(id, name, sku, shopId, categoryId, price, (int) stockValue, status);
-                    sendJson(resp, true, id > 0 ? "Đã cập nhật sản phẩm thành công." : "Đã thêm sản phẩm thành công.", savedId, dao.getStats(), null);
+                    String brand = trim(req.getParameter("brand"));
+                    if (brand.length() > 100) throw new IllegalArgumentException("Thương hiệu tối đa 100 ký tự.");
+                    // Tham số "description" vắng mặt (form sửa với mô tả dài) => giữ nguyên mô tả cũ.
+                    String description = req.getParameter("description") == null ? null : trim(req.getParameter("description"));
+                    if (description != null && description.length() > 5000) throw new IllegalArgumentException("Mô tả tối đa 5000 ký tự.");
+
+                    // Thêm mới: đọc và kiểm tra thông số / tương thích TRƯỚC khi ghi sản phẩm,
+                    // để dữ liệu sai định dạng không tạo ra sản phẩm dở dang.
+                    // Form gửi "specs"/"compat" (thêm mới và sửa). Vắng mặt => không đụng tới dữ liệu cũ.
+                    boolean hasExtras = req.getParameter("specs") != null || req.getParameter("compat") != null;
+                    java.util.List<String[]> newSpecs = hasExtras ? parseSpecs(req.getParameter("specs")) : null;
+                    java.util.List<String[]> newCompats = hasExtras ? parseCompats(req.getParameter("compat")) : null;
+
+                    int savedId = dao.saveProduct(id, name, sku, shopId, categoryId, price, (int) stockValue, status, brand, description);
+                    if (hasExtras) dao.saveProductExtras(savedId, newSpecs, newCompats);
+                    // Trả lại danh sách sản phẩm từ CSDL để giao diện đồng bộ đủ các trường
+                    // (thương hiệu, mô tả, thông số, tương thích...) thay vì tự dựng bản ghi ở client.
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("products", dao.getProducts());
+                    sendJson(resp, true, id > 0 ? "Đã cập nhật sản phẩm thành công." : "Đã thêm sản phẩm, đang chờ duyệt.", savedId, dao.getStats(), extra);
+                }
+                case "getProductExtras" -> {
+                    if (id <= 0) throw new IllegalArgumentException("Thiếu ID sản phẩm.");
+                    Map<String, Object> data = dao.getProductExtras(id);
+                    StringBuilder specText = new StringBuilder();
+                    for (String[] sp : (java.util.List<String[]>) data.get("specs")) {
+                        specText.append(sp[0]).append(": ").append(sp[1]).append('\n');
+                    }
+                    StringBuilder compatText = new StringBuilder();
+                    for (String[] c : (java.util.List<String[]>) data.get("compats")) {
+                        compatText.append(c[0]).append(" | ").append(c[1]);
+                        if (!"1".equals(c[2])) compatText.append(" | không");
+                        compatText.append('\n');
+                    }
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("specs_text", specText.toString().trim());
+                    extra.put("compat_text", compatText.toString().trim());
+                    sendJson(resp, true, "OK", id, null, extra);
+                }
+                case "saveProductExtras" -> {
+                    if (id <= 0) throw new IllegalArgumentException("Thiếu ID sản phẩm.");
+                    java.util.List<String[]> specs = parseSpecs(req.getParameter("specs"));
+                    java.util.List<String[]> compats = parseCompats(req.getParameter("compat"));
+                    dao.saveProductExtras(id, specs, compats);
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("products", dao.getProducts());
+                    sendJson(resp, true, "Đã lưu " + specs.size() + " thông số và " + compats.size() + " mục tương thích.", id, dao.getStats(), extra);
+                }
+                case "approveUser" -> {
+                    if (id <= 0) throw new IllegalArgumentException("Thiếu ID người dùng.");
+                    dao.approveUser(id);
+                    sendJson(resp, true, "Đã duyệt và kích hoạt tài khoản.", id, dao.getStats(), shopExtra());
                 }
                 case "approveShop" -> {
                     if (id <= 0) throw new IllegalArgumentException("Thiếu ID cửa hàng.");
@@ -212,6 +268,7 @@ public class AdminServlet extends HttpServlet {
     private Map<String, Object> shopExtra() throws SQLException {
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("shopsFull", dao.getShopsFull());
+        extra.put("users", dao.getUsers());
         return extra;
     }
 
@@ -268,6 +325,51 @@ public class AdminServlet extends HttpServlet {
         int number = parseInt(value);
         if (number <= 0) throw new IllegalArgumentException(label + " phải lớn hơn 0.");
         return number;
+    }
+
+    /** Mỗi dòng: "Tên thông số: Giá trị". */
+    private static java.util.List<String[]> parseSpecs(String text) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        String[] lines = trim(text).split("\\R");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            int idx = line.indexOf(':');
+            if (idx <= 0) throw new IllegalArgumentException("Thông số dòng " + (i + 1) + " phải có dạng \"Tên: Giá trị\".");
+            String name = line.substring(0, idx).trim();
+            String value = line.substring(idx + 1).trim();
+            if (name.isEmpty()) throw new IllegalArgumentException("Thông số dòng " + (i + 1) + " phải có dạng \"Tên: Giá trị\".");
+            if (value.isEmpty()) continue; // dòng mẫu chưa điền giá trị: bỏ qua
+            if (name.length() > 100) throw new IllegalArgumentException("Tên thông số dòng " + (i + 1) + " tối đa 100 ký tự.");
+            if (value.length() > 255) throw new IllegalArgumentException("Giá trị thông số dòng " + (i + 1) + " tối đa 255 ký tự.");
+            out.add(new String[]{name, value});
+        }
+        if (out.size() > 50) throw new IllegalArgumentException("Tối đa 50 dòng thông số.");
+        return out;
+    }
+
+    /** Mỗi dòng: "Tiêu đề | Mô tả" hoặc "Tiêu đề | Mô tả | không" (không tương thích). */
+    private static java.util.List<String[]> parseCompats(String text) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        String[] lines = trim(text).split("\\R");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            String[] parts = line.split("\\|", 3);
+            if (parts.length >= 2 && !parts[0].trim().isEmpty() && parts[1].trim().isEmpty()) continue; // dòng mẫu chưa điền mô tả: bỏ qua
+            if (parts.length < 2 || parts[0].trim().isEmpty()) {
+                throw new IllegalArgumentException("Tương thích dòng " + (i + 1) + " phải có dạng \"Tiêu đề | Mô tả\".");
+            }
+            String title = parts[0].trim();
+            String desc = parts[1].trim();
+            if (title.length() > 150) throw new IllegalArgumentException("Tiêu đề tương thích dòng " + (i + 1) + " tối đa 150 ký tự.");
+            if (desc.length() > 255) throw new IllegalArgumentException("Mô tả tương thích dòng " + (i + 1) + " tối đa 255 ký tự.");
+            String flag = parts.length == 3 ? parts[2].trim().toLowerCase() : "";
+            boolean compatible = !(flag.equals("không") || flag.equals("khong") || flag.equals("no") || flag.equals("0") || flag.equals("x"));
+            out.add(new String[]{title, desc, compatible ? "1" : "0"});
+        }
+        if (out.size() > 50) throw new IllegalArgumentException("Tối đa 50 dòng tương thích.");
+        return out;
     }
 
     private static String trim(String value) { return value == null ? "" : value.trim(); }

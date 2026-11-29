@@ -138,7 +138,7 @@
         var USER_STATUSES = ['ACTIVE', 'INACTIVE', 'BLOCKED'];
         var PRODUCT_STATUSES = [
             {value: 'ACTIVE', label: 'Đang bán'}, {value: 'INACTIVE', label: 'Ngừng bán'}, {value: 'PENDING', label: 'Chờ duyệt'},
-            {value: 'REJECTED', label: 'Bị từ chối'}, {value: 'NEEDS_EDIT', label: 'Cần sửa'}
+            {value: 'REJECTED', label: 'Bị từ chối'}
         ];
         var PRODUCT_STATUS_LABELS = {ACTIVE: 'Đang bán', INACTIVE: 'Ngừng bán', PENDING: 'Chờ duyệt', REJECTED: 'Bị từ chối', NEEDS_EDIT: 'Cần sửa'};
         var TITLES = {
@@ -220,6 +220,9 @@
                     return false;
                 }
                 if (result.stats) S.stats = result.stats;
+                if (result.users) S.users = result.users;
+                if (result.shopsFull) S.shopsFull = result.shopsFull;
+                if (result.products) S.products = result.products;
                 if (onSuccess) onSuccess(result);
                 toast(result.message || 'Đã lưu dữ liệu.');
                 renderPage();
@@ -292,7 +295,7 @@
             if (u.verified === false) return 'pending';
             return 'active';
         }
-        var USER_STATE_LABEL = {active: 'Hoạt động', pending: 'Chờ xác thực', blocked: 'Bị khoá', inactive: 'Không hoạt động'};
+        var USER_STATE_LABEL = {active: 'Hoạt động', pending: 'Chờ xác minh', blocked: 'Bị khoá', inactive: 'Không hoạt động'};
         function roleInfo(u) {
             if (u.role === 'SELLER') return {cls: 'role-seller', label: 'Chủ shop'};
             if (u.role === 'ADMIN') return {cls: 'role-admin', label: 'Admin'};
@@ -370,7 +373,7 @@
 
             var tabs = [
                 ['all', 'Tất cả', total], ['customer', 'Khách hàng', customers], ['seller', 'Chủ shop', sellers],
-                ['admin', 'Admin', staff], ['pending', 'Chờ xác thực', pending], ['blocked', 'Bị khoá', blocked]
+                ['admin', 'Admin', staff], ['pending', 'Chờ xác minh', pending], ['blocked', 'Bị khoá', blocked]
             ].map(function (t) {
                 return '<button type="button" class="um-tab' + (S.userTab === t[0] ? ' active' : '') + '" data-act="user-tab" data-tab="' + t[0] + '">' + t[1] + ' (' + nfmt(t[2]) + ')</button>';
             }).join('');
@@ -397,7 +400,7 @@
                     '<td class="um-num um-spent">' + (staffRow ? '—' : moneyShort(u.total_spent)) + '</td>' +
                     '<td class="um-joined">' + esc(joinedLabel(u.created_at)) + '</td>' +
                     '<td><span class="um-state um-state-' + state + '">' + USER_STATE_LABEL[state] + '</span></td>' +
-                    '<td class="um-action"><button type="button" class="um-detail" data-act="user-detail" data-id="' + esc(u.id) + '">Chi tiết</button></td></tr>';
+                    '<td class="um-action">' + (state === 'pending' && u.role !== 'SELLER' ? '<button type="button" class="um-detail" style="margin-right:8px;color:#fff;background:#1d63ed;border-color:#1d63ed" data-act="user-approve" data-id="' + esc(u.id) + '">Duyệt</button>' : '') + '<button type="button" class="um-detail" data-act="user-detail" data-id="' + esc(u.id) + '">Chi tiết</button></td></tr>';
             }).join('');
             var allChecked = slice.length > 0 && slice.every(function (u) { return S.userSel[u.id]; });
 
@@ -688,10 +691,13 @@
                 var btn = function (to, label, cls) { return '<button type="button" class="um-tool ' + cls + '" data-act="mod-act" data-type="' + it.type + '" data-id="' + esc(it.id) + '" data-to="' + to + '">' + label + '</button>'; };
                 var actions = it.status === 'PENDING' ? btn('NEEDS_EDIT', 'Yêu cầu sửa', '') + btn('REJECTED', 'Từ chối', 'danger') + btn('ACTIVE', '✓ Duyệt đăng bán', 'primary')
                     : it.status === 'ACTIVE' ? btn('PENDING', 'Đưa về chờ duyệt', '')
-                        : btn('PENDING', 'Đưa về chờ duyệt', '') + btn('ACTIVE', '✓ Duyệt đăng bán', 'primary');
+                        : (it.type === 'PRODUCT' ? '<button type="button" class="um-tool" data-act="edit-product" data-id="' + esc(it.id) + '">✎ Sửa</button>' : '') +
+                        // Mục bị từ chối / cần sửa: không duyệt trực tiếp, phải đưa về chờ duyệt rồi duyệt ở tab "Chờ duyệt".
+                        btn('PENDING', 'Đưa về chờ duyệt', '');
                 return '<article class="md-item">' + '<div class="md-top">' + thumbHtml(it) + '<div class="md-body"><div class="md-title"><strong>' + esc(it.title) + '</strong>' + badge + '</div>' +
                     '<div class="md-meta">' + esc(it.meta) + '</div>' + checkList(it.checks) + '</div></div>' +
-                    (it.status === 'PENDING' && failed.length ? '<div class="md-reason">✕ Chưa đạt: ' + esc(failed.join('; ')) + '.</div>' : '') +
+                    (it.status !== 'ACTIVE' && failed.length ? '<div class="md-reason">✕ Chưa đạt: ' + esc(failed.join('; ')) + '.' +
+                        (it.status !== 'PENDING' && it.type === 'PRODUCT' ? ' Bấm "Sửa" để bổ sung, sau đó "Đưa về chờ duyệt".' : '') + '</div>' : '') +
                     '<div class="sh-card-foot"><button type="button" class="link-btn" data-act="mod-detail" data-key="' + it.key + '">Xem chi tiết</button><div class="sh-card-actions">' + actions + '</div></div></article>';
             }).join('');
 
@@ -1477,7 +1483,7 @@
                     return '<option value="' + esc(option.value) + '"' + selected + '>' + esc(option.label) + '</option>';
                 }).join('') + '</select>';
             } else if (field.type === 'textarea') {
-                input = '<textarea name="' + esc(field.key) + '" rows="3"' + required + placeholder + '>' + esc(value) + '</textarea>';
+                input = '<textarea name="' + esc(field.key) + '" rows="' + (field.rows || 3) + '"' + required + placeholder + '>' + esc(value) + '</textarea>';
             } else {
                 var type = field.type || 'text';
                 input = '<input type="' + esc(type) + '" name="' + esc(field.key) + '" value="' + esc(value) + '"' +
@@ -1523,18 +1529,40 @@
             if (first) first.focus();
         }
 
-        function productFields(product) {
+        function productFields(product, extras) {
             var shopOptions = S.shops.map(function (shop) { return {value:shop.id, label:shop.shop_name}; });
             var categoryOptions = S.categories.map(function (category) { return {value:category.id, label:category.name}; });
-            return [
+            var fields = [
                 {key:'name', label:'Tên sản phẩm', value:product ? product.name: '', required:true, full:true},
                 {key:'sku', label:'Mã SKU', value:product ? product.sku: '', required:true},
                 {key:'price', label:'Giá bán (VNĐ)', type:'number', min:0, step:1, value:product ? product.price: 0, required:true},
                 {key:'shop_id', label:'Cửa hàng', type:'select', options:shopOptions, value:product ? product.shop_id: (shopOptions[0] ? shopOptions[0].value: ''), required:true},
                 {key:'category_id', label:'Danh mục', type:'select', options:categoryOptions, value:product ? product.category_id: (categoryOptions[0] ? categoryOptions[0].value: ''), required:true},
                 {key:'stock', label:'Số lượng tồn kho', type:'number', min:0, step:1, value:product ? product.stock: 0, required:true},
-                {key:'status', label:'Trạng thái', type:'select', options:PRODUCT_STATUSES, value:product ? product.status: 'ACTIVE', required:true}
+                {key:'brand', label:'Thương hiệu', value:product ? product.brand: '', required:true, help:'Tiêu chí kiểm duyệt: SKU, thương hiệu, giá.'}
             ];
+            // Mô tả (tiêu chí kiểm duyệt: trên 100 ký tự). Mô tả dài hơn 600 ký tự bị cắt khi tải danh sách,
+            // nên với sản phẩm đó không hiện ô này để tránh ghi đè mất nội dung.
+            // Thông số và tương thích nằm ngay trong form (thêm mới để trống, sửa thì điền sẵn dữ liệu hiện có).
+            extras = extras || {};
+            // Mẫu điền sẵn đầy đủ: sửa lại cho đúng sản phẩm, xoá dòng không cần.
+            var SPEC_TEMPLATE = ['Layout: 60% - 61 phím - ANSI', 'Chất liệu vỏ: Nhôm CNC 6063, anodized', 'Kiểu mount: Gasket mount',
+                'Kết nối: USB-C, Bluetooth 5.0, 2.4GHz', 'Switch hỗ trợ: Hotswap 3 chân và 5 chân'].join('\n');
+            var COMPAT_TEMPLATE = ['Switch 3 chân & 5 chân | PCB hotswap nhận cả hai loại, không cần cắt chân.',
+                'Keycap Cherry / OEM | Layout ANSI chuẩn, dùng được hầu hết bộ keycap.',
+                'Stabilizer PCB-mount | Tương thích stabilizer PCB-mount screw-in phổ biến.'].join('\n');
+            var extrasFields = [
+                {key:'specs', label:'Thông số kỹ thuật (mỗi dòng một thông số)', type:'textarea', rows:5, full:true, value:extras.specs_text || SPEC_TEMPLATE,
+                    placeholder:'Ví dụ: Layout: 60% - 61 phím - ANSI',
+                    help:'Dạng "Tên: Giá trị". Đây là mẫu điền sẵn, hãy sửa cho đúng sản phẩm. Cần từ 3 dòng để đạt tiêu chí kiểm duyệt.'},
+                {key:'compat', label:'Dữ liệu tương thích (mỗi dòng một mục)', type:'textarea', rows:4, full:true, value:extras.compat_text || COMPAT_TEMPLATE,
+                    placeholder:'Ví dụ: Switch 3 chân & 5 chân | PCB hotswap nhận cả hai loại.',
+                    help:'Dạng "Tiêu đề | Mô tả". Thêm "| không" ở cuối nếu KHÔNG tương thích. Cần từ 1 dòng.'}
+            ];
+            if (!product || Number(product.desc_len || 0) <= 600) fields.push({key:'description', label:'Mô tả sản phẩm', type:'textarea', full:true, value:product ? product.description: '', placeholder:'Mô tả chi tiết sản phẩm (nên trên 100 ký tự)'});
+            // Thêm mới: không cho chọn trạng thái, sản phẩm luôn vào hàng đợi "Chờ duyệt".
+            if (product) fields.push({key:'status', label:'Trạng thái', type:'select', options:PRODUCT_STATUSES, value:product.status === 'NEEDS_EDIT' ? 'PENDING' : product.status, required:true});
+            return fields.concat(extrasFields);
         }
         function userFields(user) {
             var creating = !user;
@@ -1579,7 +1607,10 @@
             if (!button) return;
             var action = button.dataset.act;
             var id = button.dataset.id;
-            if (action === 'user-detail') {
+            if (action === 'user-approve') {
+                var au = byId(S.users, id);
+                if (au && window.confirm('Duyệt và kích hoạt tài khoản \"' + fullName(au) + '\"?')) call({action: 'approveUser', id: id});
+            } else if (action === 'user-detail') {
                 var user = byId(S.users, id);
                 if (!user) return;
                 showModal('Chi tiết người dùng #' + id, userFields(user), function (form) {
@@ -1660,7 +1691,7 @@
                 var raw = it.raw;
                 var rows = it.type === 'PRODUCT'
                     ? [['Tên sản phẩm', raw.name, true], ['Cửa hàng', raw.shop_name], ['Danh mục', raw.category_name], ['SKU', raw.sku], ['Thương hiệu', raw.brand], ['Giá bán', money(raw.price)], ['Tồn kho', raw.stock],
-                        ['Số dòng thông số', raw.spec_count], ['Số mục tương thích', raw.compat_count], ['Độ dài mô tả', raw.desc_len + ' ký tự'], ['Mô tả', raw.description, true]]
+                        ['Số dòng thông số', raw.spec_count || 0], ['Số mục tương thích', raw.compat_count || 0], ['Độ dài mô tả', (raw.desc_len || 0) + ' ký tự'], ['Mô tả', raw.description, true]]
                     : [['Tên dịch vụ', raw.name, true], ['Cửa hàng', raw.shop_name], ['Giá', money(raw.price)], ['Thời gian', raw.duration], ['Độ dài mô tả', raw.desc_len + ' ký tự'], ['Mô tả', raw.description, true]];
                 showInfo('Chi tiết ' + (it.type === 'PRODUCT' ? 'sản phẩm' : 'dịch vụ'), rows, []);
             } else if (action === 'cat-select') {
@@ -1679,27 +1710,25 @@
                 if (!S.shops.length || !S.categories.length) { toast('Cần có ít nhất một cửa hàng và một danh mục trước khi thêm sản phẩm.', true); return; }
                 showModal('Thêm sản phẩm', productFields(null), function (form) {
                     form.action = 'saveProduct'; form.id = 0;
-                    return call(form, function (result) {
-                        var shop = byId(S.shops, form.shop_id), category = byId(S.categories, form.category_id);
-                        S.products.unshift({id:result.id, name:form.name, sku:form.sku, shop_id:+form.shop_id, category_id:+form.category_id,
-                            shop_name:shop ? shop.shop_name: '', category_name:category ? category.name: '', price:+form.price, stock:+form.stock, status:form.status});
+                    return call(form, function () {
+                        // Danh sách sản phẩm đã được nạp lại từ CSDL trong call().
                         S.productPage = 1;
                     });
                 });
             } else if (action === 'edit-product') {
                 var product = byId(S.products, id);
                 if (!product) return;
-                showModal('Sửa sản phẩm #' + id, productFields(product), function (form) {
-                    form.action = 'saveProduct'; form.id = id;
-                    return call(form, function () {
-                        var shop = byId(S.shops, form.shop_id), category = byId(S.categories, form.category_id);
-                        Object.assign(product, {name:form.name, sku:form.sku, shop_id:+form.shop_id, category_id:+form.category_id,
-                            shop_name:shop ? shop.shop_name: '', category_name:category ? category.name: '', price:+form.price, stock:+form.stock, status:form.status});
-                        S.orders.forEach(function (o) {
-                            if (String(o.product_id) === String(id)) o.product_name = form.name;
+                post({action: 'getProductExtras', id: id}).then(function (extras) {
+                    if (!extras.success) { toast(extras.message || 'Không tải được thông số sản phẩm.', true); return; }
+                    showModal('Sửa sản phẩm #' + id, productFields(product, extras), function (form) {
+                        form.action = 'saveProduct'; form.id = id;
+                        return call(form, function () {
+                            S.orders.forEach(function (o) {
+                                if (String(o.product_id) === String(id)) o.product_name = form.name;
+                            });
                         });
                     });
-                });
+                }).catch(function (e) { toast(e.message || 'Không thể kết nối máy chủ.', true); });
             } else if (action === 'update-order-status') {
                 var selectedOrder = byId(S.orders, id);
                 if (!selectedOrder) return;

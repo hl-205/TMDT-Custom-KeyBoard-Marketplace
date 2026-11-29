@@ -248,6 +248,14 @@ public class AdminDAO extends DBContext {
     /** Duyệt tài khoản: xác minh các shop của chủ shop (nếu có) và kích hoạt tài khoản. */
     public void approveUser(int userId) throws SQLException {
         try (Connection conn = getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT status FROM users WHERE id = ?")) {
+                ps.setInt(1, userId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && "INACTIVE".equalsIgnoreCase(rs.getString(1))) {
+                        throw new IllegalArgumentException("Tài khoản đang ngừng hoạt động, không thể duyệt.");
+                    }
+                }
+            }
             conn.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = conn.prepareStatement("UPDATE shops SET is_verified = 1 WHERE owner_id = ?")) {
@@ -270,6 +278,16 @@ public class AdminDAO extends DBContext {
 
     public void setShopVerified(int shopId, boolean verified) throws SQLException {
         try (Connection conn = getConnection()) {
+            // Chủ shop đã ngừng hoạt động thì không còn được duyệt hồ sơ.
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT u.status FROM shops s JOIN users u ON u.id = s.owner_id WHERE s.id = ?")) {
+                ps.setInt(1, shopId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && "INACTIVE".equalsIgnoreCase(rs.getString(1))) {
+                        throw new IllegalArgumentException("Tài khoản chủ shop đang ngừng hoạt động, không thể duyệt hoặc từ chối hồ sơ.");
+                    }
+                }
+            }
             try (PreparedStatement ps = conn.prepareStatement("UPDATE shops SET is_verified = ? WHERE id = ?")) {
                 ps.setInt(1, verified ? 1 : 0);
                 ps.setInt(2, shopId);
@@ -295,21 +313,38 @@ public class AdminDAO extends DBContext {
         }
     }
 
+    /** Chủ shop (của sản phẩm / dịch vụ) đang ngừng hoạt động thì không được duyệt đăng bán. */
+    private void assertShopCanBeApproved(Connection conn, String table, int id) throws SQLException {
+        String sql = "SELECT u.status FROM " + table + " t JOIN shops s ON s.id = t.shop_id JOIN users u ON u.id = s.owner_id WHERE t.id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && "INACTIVE".equalsIgnoreCase(rs.getString(1))) {
+                    throw new IllegalArgumentException("Chủ shop đang ngừng hoạt động, không thể duyệt đăng bán.");
+                }
+            }
+        }
+    }
+
     public void setProductStatus(int id, String status) throws SQLException {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("UPDATE products SET status = ? WHERE id = ?")) {
-            ps.setString(1, status);
-            ps.setInt(2, id);
-            if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy sản phẩm #" + id);
+        try (Connection conn = getConnection()) {
+            if ("ACTIVE".equals(status)) assertShopCanBeApproved(conn, "products", id);
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE products SET status = ? WHERE id = ?")) {
+                ps.setString(1, status);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy sản phẩm #" + id);
+            }
         }
     }
 
     public void setServiceStatus(int id, String status) throws SQLException {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("UPDATE custom_services SET status = ? WHERE id = ?")) {
-            ps.setString(1, status);
-            ps.setInt(2, id);
-            if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy dịch vụ #" + id);
+        try (Connection conn = getConnection()) {
+            if ("ACTIVE".equals(status)) assertShopCanBeApproved(conn, "custom_services", id);
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE custom_services SET status = ? WHERE id = ?")) {
+                ps.setString(1, status);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy dịch vụ #" + id);
+            }
         }
     }
 
@@ -322,6 +357,7 @@ public class AdminDAO extends DBContext {
         try (Connection conn = getConnection()) {
             if (!"SERVICE".equals(type)) {
                 String sql = "UPDATE products p SET p.status = 'ACTIVE' WHERE p.status = 'PENDING' "
+                        + "AND NOT EXISTS (SELECT 1 FROM shops s2 JOIN users u2 ON u2.id = s2.owner_id WHERE s2.id = p.shop_id AND u2.status = 'INACTIVE') "
                         + "AND COALESCE(p.sku, '') <> '' AND COALESCE(p.brand, '') <> '' AND p.price > 0 AND CHAR_LENGTH(COALESCE(p.description, '')) >= 100 "
                         + "AND (SELECT COUNT(*) FROM product_specs ps WHERE ps.product_id = p.id) >= 3 "
                         + "AND (SELECT COUNT(*) FROM product_compatibilities pc WHERE pc.product_id = p.id) >= 1";
@@ -329,6 +365,7 @@ public class AdminDAO extends DBContext {
             }
             if (!"PRODUCT".equals(type)) {
                 String sql = "UPDATE custom_services cs SET cs.status = 'ACTIVE' WHERE cs.status = 'PENDING' "
+                        + "AND NOT EXISTS (SELECT 1 FROM shops s2 JOIN users u2 ON u2.id = s2.owner_id WHERE s2.id = cs.shop_id AND u2.status = 'INACTIVE') "
                         + "AND CHAR_LENGTH(COALESCE(cs.description, '')) >= 100 AND cs.price > 0 "
                         + "AND COALESCE(cs.duration_text, '') <> '' "
                         + "AND EXISTS (SELECT 1 FROM shops s WHERE s.id = cs.shop_id AND s.is_workshop = 1)";

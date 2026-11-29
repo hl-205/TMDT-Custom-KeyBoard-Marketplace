@@ -502,10 +502,12 @@
 
 
         /* ================= Tài khoản Seller / Shop ================= */
-        var SHOP_STATE_LABEL = {active: 'Hoạt động', pending: 'Chờ xác minh', watch: 'Đang theo dõi', locked: 'Đã khoá'};
+        var SHOP_STATE_LABEL = {active: 'Hoạt động', pending: 'Chờ xác minh', watch: 'Đang theo dõi', locked: 'Đã khoá', inactive: 'Không hoạt động'};
         function shopWatched(s) { return Number(s.cancel_rate) > 5 || Number(s.on_time_rate) < 90; }
         function shopState(s) {
             if (s.owner_status === 'BLOCKED') return 'locked';
+            // Chủ shop ngừng hoạt động: không còn nằm trong hàng đợi duyệt, không được duyệt/từ chối.
+            if (s.owner_status === 'INACTIVE') return 'inactive';
             if (!s.verified) return 'pending';
             if (shopWatched(s)) return 'watch';
             return 'active';
@@ -570,7 +572,7 @@
                     '<td class="um-num">' + (Number(s.rating_avg) ? Number(s.rating_avg).toFixed(1) + ' ★' : '—') + '</td>' +
                     '<td class="um-num">' + good(Number(s.on_time_rate) >= 90, Number(s.on_time_rate).toFixed(0) + '%') + '</td>' +
                     '<td class="um-num">' + good(Number(s.cancel_rate) <= 5, Number(s.cancel_rate).toFixed(1) + '%') + '</td>' +
-                    '<td><span class="um-state sh-state-' + st + '">' + SHOP_STATE_LABEL[st] + '</span></td>' +
+                    '<td><span class="um-state sh-state-' + st + (st === 'inactive' ? ' um-state-inactive' : '') + '">' + SHOP_STATE_LABEL[st] + '</span></td>' +
                     '<td class="um-action"><button type="button" class="um-detail" data-act="shop-manage" data-id="' + esc(s.id) + '">Quản lý</button></td></tr>';
             }).join('');
 
@@ -642,7 +644,12 @@
                         ['Shop là xưởng gia công', !!v.workshop]
                     ], raw: v});
             });
-            items.forEach(function (it) { it.pass = it.checks.every(function (c) { return c[1]; }); });
+            items.forEach(function (it) {
+                it.pass = it.checks.every(function (c) { return c[1]; });
+                // Shop của chủ shop đang ngừng hoạt động: không được duyệt đăng bán.
+                var owner = byId(S.shopsFull, it.raw.shop_id);
+                it.blocked = !!owner && owner.owner_status === 'INACTIVE';
+            });
             return items;
         }
         function modGroup(it) {
@@ -664,14 +671,14 @@
             var groups = {pending: 0, approved: 0, rejected: 0};
             items.forEach(function (it) { var g = modGroup(it); if (groups[g] != null) groups[g]++; });
             var pendingItems = items.filter(function (it) { return it.status === 'PENDING'; });
-            var autoPass = pendingItems.filter(function (it) { return it.pass; }).length;
+            var autoPass = pendingItems.filter(function (it) { return it.pass && !it.blocked; }).length;
             var autoFail = pendingItems.length - autoPass;
 
             var list = items.filter(function (it) {
                 if (modGroup(it) !== S.modTab) return false;
                 if (S.modChip === 'product' && it.type !== 'PRODUCT') return false;
                 if (S.modChip === 'service' && it.type !== 'SERVICE') return false;
-                if (S.modChip === 'fail' && it.pass) return false;
+                if (S.modChip === 'fail' && it.pass && !it.blocked) return false;
                 if (q && (it.title + ' ' + it.shop).toLocaleLowerCase('vi-VN').indexOf(q) < 0) return false;
                 return true;
             });
@@ -686,16 +693,17 @@
 
             var cards = shown.map(function (it) {
                 var failed = it.checks.filter(function (c) { return !c[1]; }).map(function (c) { return c[0]; });
-                var badge = it.status === 'PENDING' ? '<span class="md-badge ' + (it.pass ? 'pass' : 'fail') + '">' + (it.pass ? 'Đạt tự động' : 'Không đạt') + '</span>'
+                var badge = it.status === 'PENDING' ? '<span class="md-badge ' + (it.pass && !it.blocked ? 'pass' : 'fail') + '">' + (it.blocked ? 'Shop ngừng hoạt động' : it.pass ? 'Đạt tự động' : 'Không đạt') + '</span>'
                     : '<span class="md-badge ' + (it.status === 'ACTIVE' ? 'pass' : 'fail') + '">' + (PRODUCT_STATUS_LABELS[it.status] || it.status) + '</span>';
                 var btn = function (to, label, cls) { return '<button type="button" class="um-tool ' + cls + '" data-act="mod-act" data-type="' + it.type + '" data-id="' + esc(it.id) + '" data-to="' + to + '">' + label + '</button>'; };
-                var actions = it.status === 'PENDING' ? btn('NEEDS_EDIT', 'Yêu cầu sửa', '') + btn('REJECTED', 'Từ chối', 'danger') + btn('ACTIVE', '✓ Duyệt đăng bán', 'primary')
+                var actions = it.status === 'PENDING' ? btn('NEEDS_EDIT', 'Yêu cầu sửa', '') + btn('REJECTED', 'Từ chối', 'danger') + (it.blocked ? '' : btn('ACTIVE', '✓ Duyệt đăng bán', 'primary'))
                     : it.status === 'ACTIVE' ? btn('PENDING', 'Đưa về chờ duyệt', '')
                         : (it.type === 'PRODUCT' ? '<button type="button" class="um-tool" data-act="edit-product" data-id="' + esc(it.id) + '">✎ Sửa</button>' : '') +
                         // Mục bị từ chối / cần sửa: không duyệt trực tiếp, phải đưa về chờ duyệt rồi duyệt ở tab "Chờ duyệt".
                         btn('PENDING', 'Đưa về chờ duyệt', '');
                 return '<article class="md-item">' + '<div class="md-top">' + thumbHtml(it) + '<div class="md-body"><div class="md-title"><strong>' + esc(it.title) + '</strong>' + badge + '</div>' +
                     '<div class="md-meta">' + esc(it.meta) + '</div>' + checkList(it.checks) + '</div></div>' +
+                    (it.blocked && it.status !== 'ACTIVE' ? '<div class="md-reason">⚠ Chủ shop đang ngừng hoạt động nên không thể duyệt đăng bán.</div>' : '') +
                     (it.status !== 'ACTIVE' && failed.length ? '<div class="md-reason">✕ Chưa đạt: ' + esc(failed.join('; ')) + '.' +
                         (it.status !== 'PENDING' && it.type === 'PRODUCT' ? ' Bấm "Sửa" để bổ sung, sau đó "Đưa về chờ duyệt".' : '') + '</div>' : '') +
                     '<div class="sh-card-foot"><button type="button" class="link-btn" data-act="mod-detail" data-key="' + it.key + '">Xem chi tiết</button><div class="sh-card-actions">' + actions + '</div></div></article>';
@@ -1662,6 +1670,8 @@
                 if (st === 'pending') {
                     acts.push({label: 'Từ chối', cls: 'btn-danger-light', run: function () { if (window.confirm('Từ chối hồ sơ "' + sh.shop_name + '"? Tài khoản chủ shop sẽ bị khoá.')) shopAction(id, 'rejectShop'); }});
                     acts.push({label: '✓ Duyệt & kích hoạt', cls: 'btn-primary', run: function () { shopAction(id, 'approveShop'); }});
+                } else if (st === 'inactive') {
+                    acts.push({label: 'Kích hoạt lại tài khoản', cls: 'btn-primary', run: function () { shopAction(id, 'unlockShop'); }});
                 } else if (st === 'locked') {
                     acts.push({label: 'Mở khoá tài khoản', cls: 'btn-primary', run: function () { shopAction(id, 'unlockShop'); }});
                 } else {
@@ -1679,7 +1689,7 @@
                 if (to === 'REJECTED' && !window.confirm('Từ chối mục này?')) return;
                 moderate(button.dataset.type, id, to);
             } else if (action === 'mod-bulk') {
-                var autoOk = modItems().filter(function (it) { return it.status === 'PENDING' && it.pass; }).length;
+                var autoOk = modItems().filter(function (it) { return it.status === 'PENDING' && it.pass && !it.blocked; }).length;
                 if (!autoOk) { toast('Không có mục nào đạt đủ tiêu chí để duyệt hàng loạt.', true); return; }
                 var bt = S.modChip === 'product' ? 'PRODUCT' : S.modChip === 'service' ? 'SERVICE' : 'ALL';
                 if (window.confirm('Duyệt đăng bán các mục đạt đủ tiêu chí tự động?')) {

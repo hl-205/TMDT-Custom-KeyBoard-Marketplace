@@ -21,6 +21,7 @@ public class AdminDAO extends DBContext {
         List<Map<String, Object>> list = new ArrayList<>();
         // Số đơn / chi tiêu: khách hàng tính theo đơn đã mua, chủ shop tính theo đơn của cửa hàng.
         String sql = "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.role, u.status, u.is_verified, u.created_at, "
+                + "(SELECT MIN(sh.is_verified) FROM shops sh WHERE sh.owner_id = u.id) AS shop_verified, "
                 + "CASE WHEN u.role = 'SELLER' THEN COALESCE(t.cnt, 0) ELSE COALESCE(s.cnt, 0) END AS order_count, "
                 + "CASE WHEN u.role = 'SELLER' THEN COALESCE(t.amount, 0) ELSE COALESCE(s.amount, 0) END AS total_spent "
                 + "FROM users u "
@@ -43,7 +44,14 @@ public class AdminDAO extends DBContext {
                 row.put("phone", rs.getString("phone"));
                 row.put("role", rs.getString("role"));
                 row.put("status", rs.getString("status"));
-                row.put("verified", rs.getInt("is_verified") == 1);
+                // Chủ shop: trạng thái xác minh lấy từ hồ sơ cửa hàng (shops.is_verified)
+                // để trang "Người dùng" và "Tài khoản Seller/Shop" luôn khớp nhau.
+                int shopVerified = rs.getInt("shop_verified");
+                boolean hasShop = !rs.wasNull();
+                boolean verified = "SELLER".equals(rs.getString("role")) && hasShop
+                        ? shopVerified == 1
+                        : rs.getInt("is_verified") == 1;
+                row.put("verified", verified);
                 row.put("created_at", rs.getString("created_at"));
                 row.put("order_count", rs.getLong("order_count"));
                 row.put("total_spent", rs.getLong("total_spent"));
@@ -237,12 +245,61 @@ public class AdminDAO extends DBContext {
         return list;
     }
 
+    /** Duyệt tài khoản: xác minh các shop của chủ shop (nếu có) và kích hoạt tài khoản. */
+    public void approveUser(int userId) throws SQLException {
+        try (Connection conn = getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT status FROM users WHERE id = ?")) {
+                ps.setInt(1, userId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && "INACTIVE".equalsIgnoreCase(rs.getString(1))) {
+                        throw new IllegalArgumentException("Tài khoản đang ngừng hoạt động, không thể duyệt.");
+                    }
+                }
+            }
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE shops SET is_verified = 1 WHERE owner_id = ?")) {
+                    ps.setInt(1, userId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE users SET is_verified = 1, status = 'ACTIVE' WHERE id = ?")) {
+                    ps.setInt(1, userId);
+                    if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy người dùng #" + userId);
+                }
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+    }
+
     public void setShopVerified(int shopId, boolean verified) throws SQLException {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("UPDATE shops SET is_verified = ? WHERE id = ?")) {
-            ps.setInt(1, verified ? 1 : 0);
-            ps.setInt(2, shopId);
-            if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy cửa hàng #" + shopId);
+        try (Connection conn = getConnection()) {
+            // Chủ shop đã ngừng hoạt động thì không còn được duyệt hồ sơ.
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT u.status FROM shops s JOIN users u ON u.id = s.owner_id WHERE s.id = ?")) {
+                ps.setInt(1, shopId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && "INACTIVE".equalsIgnoreCase(rs.getString(1))) {
+                        throw new IllegalArgumentException("Tài khoản chủ shop đang ngừng hoạt động, không thể duyệt hoặc từ chối hồ sơ.");
+                    }
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE shops SET is_verified = ? WHERE id = ?")) {
+                ps.setInt(1, verified ? 1 : 0);
+                ps.setInt(2, shopId);
+                if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy cửa hàng #" + shopId);
+            }
+            if (verified) {
+                String userSql = "UPDATE users SET is_verified = 1, status = 'ACTIVE' WHERE id = (SELECT owner_id FROM shops WHERE id = ?)";
+                try (PreparedStatement ps = conn.prepareStatement(userSql)) {
+                    ps.setInt(1, shopId);
+                    ps.executeUpdate();
+                }
+            }
         }
     }
 
@@ -256,21 +313,38 @@ public class AdminDAO extends DBContext {
         }
     }
 
+    /** Chủ shop (của sản phẩm / dịch vụ) đang ngừng hoạt động thì không được duyệt đăng bán. */
+    private void assertShopCanBeApproved(Connection conn, String table, int id) throws SQLException {
+        String sql = "SELECT u.status FROM " + table + " t JOIN shops s ON s.id = t.shop_id JOIN users u ON u.id = s.owner_id WHERE t.id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && "INACTIVE".equalsIgnoreCase(rs.getString(1))) {
+                    throw new IllegalArgumentException("Chủ shop đang ngừng hoạt động, không thể duyệt đăng bán.");
+                }
+            }
+        }
+    }
+
     public void setProductStatus(int id, String status) throws SQLException {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("UPDATE products SET status = ? WHERE id = ?")) {
-            ps.setString(1, status);
-            ps.setInt(2, id);
-            if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy sản phẩm #" + id);
+        try (Connection conn = getConnection()) {
+            if ("ACTIVE".equals(status)) assertShopCanBeApproved(conn, "products", id);
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE products SET status = ? WHERE id = ?")) {
+                ps.setString(1, status);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy sản phẩm #" + id);
+            }
         }
     }
 
     public void setServiceStatus(int id, String status) throws SQLException {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("UPDATE custom_services SET status = ? WHERE id = ?")) {
-            ps.setString(1, status);
-            ps.setInt(2, id);
-            if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy dịch vụ #" + id);
+        try (Connection conn = getConnection()) {
+            if ("ACTIVE".equals(status)) assertShopCanBeApproved(conn, "custom_services", id);
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE custom_services SET status = ? WHERE id = ?")) {
+                ps.setString(1, status);
+                ps.setInt(2, id);
+                if (ps.executeUpdate() == 0) throw new IllegalArgumentException("Không tìm thấy dịch vụ #" + id);
+            }
         }
     }
 
@@ -283,6 +357,7 @@ public class AdminDAO extends DBContext {
         try (Connection conn = getConnection()) {
             if (!"SERVICE".equals(type)) {
                 String sql = "UPDATE products p SET p.status = 'ACTIVE' WHERE p.status = 'PENDING' "
+                        + "AND NOT EXISTS (SELECT 1 FROM shops s2 JOIN users u2 ON u2.id = s2.owner_id WHERE s2.id = p.shop_id AND u2.status = 'INACTIVE') "
                         + "AND COALESCE(p.sku, '') <> '' AND COALESCE(p.brand, '') <> '' AND p.price > 0 AND CHAR_LENGTH(COALESCE(p.description, '')) >= 100 "
                         + "AND (SELECT COUNT(*) FROM product_specs ps WHERE ps.product_id = p.id) >= 3 "
                         + "AND (SELECT COUNT(*) FROM product_compatibilities pc WHERE pc.product_id = p.id) >= 1";
@@ -290,6 +365,7 @@ public class AdminDAO extends DBContext {
             }
             if (!"PRODUCT".equals(type)) {
                 String sql = "UPDATE custom_services cs SET cs.status = 'ACTIVE' WHERE cs.status = 'PENDING' "
+                        + "AND NOT EXISTS (SELECT 1 FROM shops s2 JOIN users u2 ON u2.id = s2.owner_id WHERE s2.id = cs.shop_id AND u2.status = 'INACTIVE') "
                         + "AND CHAR_LENGTH(COALESCE(cs.description, '')) >= 100 AND cs.price > 0 "
                         + "AND COALESCE(cs.duration_text, '') <> '' "
                         + "AND EXISTS (SELECT 1 FROM shops s WHERE s.id = cs.shop_id AND s.is_workshop = 1)";
@@ -506,9 +582,11 @@ public class AdminDAO extends DBContext {
 
     public int saveUser(int id, String firstName, String lastName, String email,
                         String password, String role, String status) throws SQLException {
+        int isVerified = "ACTIVE".equalsIgnoreCase(status) ? 1 : 0;
+
         if (id <= 0) {
             String avatar = initials(firstName, lastName);
-            String sql = "INSERT INTO users (first_name, last_name, email, password, avatar_text, role, status) VALUES (?, ?, ?, ?, ?, ?, ?)";
+            String sql = "INSERT INTO users (first_name, last_name, email, password, avatar_text, role, status, is_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
             try (Connection conn = getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, firstName);
@@ -518,6 +596,7 @@ public class AdminDAO extends DBContext {
                 ps.setString(5, avatar);
                 ps.setString(6, role);
                 ps.setString(7, status);
+                ps.setInt(8, isVerified);
                 ps.executeUpdate();
                 return firstKey(ps);
             }
@@ -525,8 +604,8 @@ public class AdminDAO extends DBContext {
 
         boolean updatePassword = password != null && !password.isBlank();
         String sql = updatePassword
-                ? "UPDATE users SET first_name=?, last_name=?, email=?, password=?, role=?, status=? WHERE id=?"
-                : "UPDATE users SET first_name=?, last_name=?, email=?, role=?, status=? WHERE id=?";
+                ? "UPDATE users SET first_name=?, last_name=?, email=?, password=?, role=?, status=?, is_verified = CASE WHEN ? = 'ACTIVE' THEN 1 ELSE is_verified END WHERE id=?"
+                : "UPDATE users SET first_name=?, last_name=?, email=?, role=?, status=?, is_verified = CASE WHEN ? = 'ACTIVE' THEN 1 ELSE is_verified END WHERE id=?";
         try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             int i = 1;
             ps.setString(i++, firstName);
@@ -534,6 +613,7 @@ public class AdminDAO extends DBContext {
             ps.setString(i++, email);
             if (updatePassword) ps.setString(i++, password);
             ps.setString(i++, role);
+            ps.setString(i++, status);
             ps.setString(i++, status);
             ps.setInt(i++, id);
             if (ps.executeUpdate() == 0) throw new SQLException("Không tìm thấy người dùng #" + id);
@@ -692,10 +772,90 @@ public class AdminDAO extends DBContext {
         }
     }
 
+    /** Thông số kỹ thuật và dữ liệu tương thích của một sản phẩm (dùng cho tiêu chí kiểm duyệt). */
+    public Map<String, Object> getProductExtras(int productId) throws SQLException {
+        List<String[]> specs = new ArrayList<>();
+        List<String[]> compats = new ArrayList<>();
+        try (Connection conn = getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT spec_name, spec_value FROM product_specs WHERE product_id = ? ORDER BY display_order, id")) {
+                ps.setInt(1, productId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) specs.add(new String[]{rs.getString("spec_name"), rs.getString("spec_value")});
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT title, description, is_compatible FROM product_compatibilities WHERE product_id = ? ORDER BY id")) {
+                ps.setInt(1, productId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) compats.add(new String[]{rs.getString("title"), rs.getString("description"),
+                            rs.getInt("is_compatible") == 1 ? "1" : "0"});
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("specs", specs);
+        out.put("compats", compats);
+        return out;
+    }
+
+    /** Thay toàn bộ thông số và dữ liệu tương thích của sản phẩm (trong một transaction). */
+    public void saveProductExtras(int productId, List<String[]> specs, List<String[]> compats) throws SQLException {
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM products WHERE id = ?")) {
+                    ps.setInt(1, productId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) throw new IllegalArgumentException("Không tìm thấy sản phẩm #" + productId);
+                    }
+                }
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM product_specs WHERE product_id = ?")) {
+                    ps.setInt(1, productId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM product_compatibilities WHERE product_id = ?")) {
+                    ps.setInt(1, productId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO product_specs (product_id, spec_name, spec_value, display_order) VALUES (?, ?, ?, ?)")) {
+                    int order = 1;
+                    for (String[] s : specs) {
+                        ps.setInt(1, productId);
+                        ps.setString(2, s[0]);
+                        ps.setString(3, s[1]);
+                        ps.setInt(4, order++);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO product_compatibilities (product_id, title, description, is_compatible) VALUES (?, ?, ?, ?)")) {
+                    for (String[] c : compats) {
+                        ps.setInt(1, productId);
+                        ps.setString(2, c[0]);
+                        ps.setString(3, c[1]);
+                        ps.setInt(4, "1".equals(c[2]) ? 1 : 0);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
+    }
+
     public int saveProduct(int id, String name, String sku, int shopId, int categoryId,
-                           long price, int stock, String status) throws SQLException {
+                           long price, int stock, String status,
+                           String brand, String description) throws SQLException {
         if (id <= 0) {
-            String sql = "INSERT INTO products (shop_id, category_id, sku, name, price, stock, status) VALUES (?, ?, ?, ?, ?, ?, ?)";
+            String sql = "INSERT INTO products (shop_id, category_id, sku, name, price, stock, status, brand, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
             try (Connection conn = getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 ps.setInt(1, shopId);
@@ -704,12 +864,15 @@ public class AdminDAO extends DBContext {
                 ps.setString(4, name);
                 ps.setLong(5, price);
                 ps.setInt(6, stock);
-                ps.setString(7, status);
+                ps.setString(7, "PENDING"); // sản phẩm thêm mới luôn vào hàng đợi chờ duyệt
+                ps.setString(8, brand);
+                ps.setString(9, description);
                 ps.executeUpdate();
                 return firstKey(ps);
             }
         }
-        String sql = "UPDATE products SET name=?, sku=?, shop_id=?, category_id=?, price=?, stock=?, status=? WHERE id=?";
+        // description = null nghĩa là giữ nguyên mô tả cũ (form sửa không gửi mô tả dài > 600 ký tự).
+        String sql = "UPDATE products SET name=?, sku=?, shop_id=?, category_id=?, price=?, stock=?, status=?, brand=?, description=COALESCE(?, description) WHERE id=?";
         try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, name);
             ps.setString(2, sku);
@@ -718,7 +881,9 @@ public class AdminDAO extends DBContext {
             ps.setLong(5, price);
             ps.setInt(6, stock);
             ps.setString(7, status);
-            ps.setInt(8, id);
+            ps.setString(8, brand);
+            ps.setString(9, description);
+            ps.setInt(10, id);
             if (ps.executeUpdate() == 0) throw new SQLException("Không tìm thấy sản phẩm #" + id);
             return id;
         }

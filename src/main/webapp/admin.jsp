@@ -148,7 +148,7 @@
             shops: ['Tài khoản Seller / Shop', 'Hồ sơ cửa hàng, xưởng gia công và chủ shop.'],
             moderation: ['Kiểm duyệt sản phẩm & dịch vụ', 'Duyệt sản phẩm và dịch vụ gia công trước khi đăng bán.'],
             categories: ['Danh mục kỹ thuật', 'Cấu trúc danh mục và bộ quy tắc tương thích dùng cho Custom Builder.'],
-            products: ['Quản lý sản phẩm', 'Thêm, sửa thông tin sản phẩm, cửa hàng, danh mục và tồn kho.'],
+            products: ['Quản lý sản phẩm', 'Tra cứu thông tin sản phẩm, cửa hàng, danh mục và tồn kho trên toàn sàn.'],
             orders: ['Quản lý đơn hàng', 'Xem danh sách và cập nhật trạng thái đơn hàng.']
         };
 
@@ -476,10 +476,9 @@
             var rows = pageSlice('productPage', products).map(function (p) {
                 return '<tr><td class="id-cell">#' + esc(p.id) + '</td><td><div class="product-cell"><span class="product-icon">⌨</span><span><strong>' + esc(p.name) + '</strong><small class="cell-sub">SKU: ' + esc(p.sku || '—') + '</small></span></div></td>' +
                     '<td>' + esc(p.shop_name) + '</td><td>' + esc(p.category_name) + '</td><td class="money-cell">' + money(p.price) + '</td><td><span class="stock-value ' + (Number(p.stock) <= 5 ? 'stock-low': '') + '">' + esc(p.stock) + '</span></td><td>' + statusPill(p.status, 'product') + '</td>' +
-                    '<td><div class="action-group"><button type="button" class="btn btn-small btn-light" data-act="edit-product" data-id="' + esc(p.id) + '">Sửa</button></div></td></tr>';
+                    '<td><div class="action-group"><button type="button" class="btn btn-small btn-light" data-act="view-product" data-id="' + esc(p.id) + '">Xem chi tiết</button></div></td></tr>';
             }).join('');
-            return '<div class="section-heading"><div><h2>Danh sách sản phẩm</h2><p>' + esc(S.products.length + ' sản phẩm, bao gồm cả sản phẩm ngừng bán.') + '</p></div>' +
-                '<button type="button" class="btn btn-primary" data-act="add-product"><span>＋</span>Thêm sản phẩm</button></div>' +
+            return heading('Danh sách sản phẩm', S.products.length + ' sản phẩm, bao gồm cả sản phẩm ngừng bán.') +
                 '<div class="table-card"><div class="table-scroll"><table class="product-table"><thead><tr><th>ID</th><th>Sản phẩm</th><th>Cửa hàng</th><th>Danh mục</th><th>Giá bán</th><th>Tồn kho</th><th>Trạng thái</th><th class="action-col">Thao tác</th></tr></thead><tbody>' +
                 (rows || emptyRow(8, 'Không tìm thấy sản phẩm')) + '</tbody></table></div>' + pagedFooter('productPage', products.length, 'sản phẩm') + '</div>';
         }
@@ -697,15 +696,11 @@
                     : '<span class="md-badge ' + (it.status === 'ACTIVE' ? 'pass' : 'fail') + '">' + (PRODUCT_STATUS_LABELS[it.status] || it.status) + '</span>';
                 var btn = function (to, label, cls) { return '<button type="button" class="um-tool ' + cls + '" data-act="mod-act" data-type="' + it.type + '" data-id="' + esc(it.id) + '" data-to="' + to + '">' + label + '</button>'; };
                 var actions = it.status === 'PENDING' ? btn('NEEDS_EDIT', 'Yêu cầu sửa', '') + btn('REJECTED', 'Từ chối', 'danger') + (it.blocked ? '' : btn('ACTIVE', '✓ Duyệt đăng bán', 'primary'))
-                    : it.status === 'ACTIVE' ? btn('PENDING', 'Đưa về chờ duyệt', '')
-                        : (it.type === 'PRODUCT' ? '<button type="button" class="um-tool" data-act="edit-product" data-id="' + esc(it.id) + '">✎ Sửa</button>' : '') +
-                        // Mục bị từ chối / cần sửa: không duyệt trực tiếp, phải đưa về chờ duyệt rồi duyệt ở tab "Chờ duyệt".
-                        btn('PENDING', 'Đưa về chờ duyệt', '');
+                    : btn('PENDING', 'Đưa về chờ duyệt', '');
                 return '<article class="md-item">' + '<div class="md-top">' + thumbHtml(it) + '<div class="md-body"><div class="md-title"><strong>' + esc(it.title) + '</strong>' + badge + '</div>' +
                     '<div class="md-meta">' + esc(it.meta) + '</div>' + checkList(it.checks) + '</div></div>' +
                     (it.blocked && it.status !== 'ACTIVE' ? '<div class="md-reason">⚠ Chủ shop đang ngừng hoạt động nên không thể duyệt đăng bán.</div>' : '') +
-                    (it.status !== 'ACTIVE' && failed.length ? '<div class="md-reason">✕ Chưa đạt: ' + esc(failed.join('; ')) + '.' +
-                        (it.status !== 'PENDING' && it.type === 'PRODUCT' ? ' Bấm "Sửa" để bổ sung, sau đó "Đưa về chờ duyệt".' : '') + '</div>' : '') +
+                    (it.status !== 'ACTIVE' && failed.length ? '<div class="md-reason">✕ Chưa đạt: ' + esc(failed.join('; ')) + '.</div>' : '') +
                     '<div class="sh-card-foot"><button type="button" class="link-btn" data-act="mod-detail" data-key="' + it.key + '">Xem chi tiết</button><div class="sh-card-actions">' + actions + '</div></div></article>';
             }).join('');
 
@@ -1699,11 +1694,33 @@
                 var it = modItems().filter(function (x) { return x.key === button.dataset.key; })[0];
                 if (!it) return;
                 var raw = it.raw;
-                var rows = it.type === 'PRODUCT'
-                    ? [['Tên sản phẩm', raw.name, true], ['Cửa hàng', raw.shop_name], ['Danh mục', raw.category_name], ['SKU', raw.sku], ['Thương hiệu', raw.brand], ['Giá bán', money(raw.price)], ['Tồn kho', raw.stock],
-                        ['Số dòng thông số', raw.spec_count || 0], ['Số mục tương thích', raw.compat_count || 0], ['Độ dài mô tả', (raw.desc_len || 0) + ' ký tự'], ['Mô tả', raw.description, true]]
-                    : [['Tên dịch vụ', raw.name, true], ['Cửa hàng', raw.shop_name], ['Giá', money(raw.price)], ['Thời gian', raw.duration], ['Độ dài mô tả', raw.desc_len + ' ký tự'], ['Mô tả', raw.description, true]];
-                showInfo('Chi tiết ' + (it.type === 'PRODUCT' ? 'sản phẩm' : 'dịch vụ'), rows, []);
+                if (it.type === 'PRODUCT') {
+                    post({action: 'getProductExtras', id: raw.id}).then(function (extras) {
+                        var rows = [
+                            ['Tên sản phẩm', raw.name, true],
+                            ['Cửa hàng', raw.shop_name],
+                            ['Danh mục', raw.category_name],
+                            ['Mã SKU', raw.sku],
+                            ['Thương hiệu', raw.brand],
+                            ['Giá bán', money(raw.price)],
+                            ['Tồn kho', raw.stock],
+                            ['Độ dài mô tả', (raw.desc_len || 0) + ' ký tự'],
+                            ['Mô tả sản phẩm', raw.description, true],
+                            ['Thông số kỹ thuật (' + (raw.spec_count || 0) + ' dòng)', extras.success ? extras.specs_text : 'Không tải được thông số', true],
+                            ['Dữ liệu tương thích (' + (raw.compat_count || 0) + ' mục)', extras.success ? extras.compat_text : 'Không tải được dữ liệu tương thích', true]
+                        ];
+                        showInfo('Chi tiết sản phẩm #' + raw.id, rows, []);
+                    }).catch(function (e) {
+                        toast(e.message || 'Không thể kết nối máy chủ.', true);
+                    });
+                } else {
+                    var sRows = [
+                        ['Tên dịch vụ', raw.name, true], ['Cửa hàng', raw.shop_name],
+                        ['Giá', money(raw.price)], ['Thời gian', raw.duration],
+                        ['Độ dài mô tả', raw.desc_len + ' ký tự'], ['Mô tả', raw.description, true]
+                    ];
+                    showInfo('Chi tiết dịch vụ', sRows, []);
+                }
             } else if (action === 'cat-select') {
                 if (event.target.closest('[data-act="cat-edit"]')) return;
                 S.catSel = Number(id); renderPage();
@@ -1716,29 +1733,39 @@
             } else if (action === 'page-nav') {
                 if (button.disabled) return;
                 S[button.dataset.key] = Number(button.dataset.pageNo) || 1; renderPage();
-            } else if (action === 'add-product') {
-                if (!S.shops.length || !S.categories.length) { toast('Cần có ít nhất một cửa hàng và một danh mục trước khi thêm sản phẩm.', true); return; }
-                showModal('Thêm sản phẩm', productFields(null), function (form) {
-                    form.action = 'saveProduct'; form.id = 0;
-                    return call(form, function () {
-                        // Danh sách sản phẩm đã được nạp lại từ CSDL trong call().
-                        S.productPage = 1;
-                    });
-                });
-            } else if (action === 'edit-product') {
+            } else if (action === 'view-product') {
                 var product = byId(S.products, id);
                 if (!product) return;
                 post({action: 'getProductExtras', id: id}).then(function (extras) {
-                    if (!extras.success) { toast(extras.message || 'Không tải được thông số sản phẩm.', true); return; }
-                    showModal('Sửa sản phẩm #' + id, productFields(product, extras), function (form) {
-                        form.action = 'saveProduct'; form.id = id;
-                        return call(form, function () {
-                            S.orders.forEach(function (o) {
-                                if (String(o.product_id) === String(id)) o.product_name = form.name;
-                            });
+                    var rows = [
+                        ['Tên sản phẩm', product.name, true],
+                        ['Cửa hàng', product.shop_name],
+                        ['Danh mục', product.category_name],
+                        ['Mã SKU', product.sku],
+                        ['Thương hiệu', product.brand],
+                        ['Giá bán', money(product.price)],
+                        ['Tồn kho', product.stock],
+                        ['Trạng thái', PRODUCT_STATUS_LABELS[product.status] || product.status],
+                        ['Mô tả sản phẩm', product.description, true],
+                        ['Thông số kỹ thuật', extras.success ? extras.specs_text : 'Không tải được thông số', true],
+                        ['Dữ liệu tương thích', extras.success ? extras.compat_text : 'Không tải được dữ liệu tương thích', true]
+                    ];
+                    var acts = [];
+                    if (product.status === 'ACTIVE') {
+                        acts.push({
+                            label: 'Ngừng bán / Khóa sản phẩm',
+                            cls: 'btn-danger-light',
+                            run: function () {
+                                if (window.confirm('Ngừng bán sản phẩm "' + product.name + '"?')) {
+                                    call({action: 'moderate', type: 'PRODUCT', id: id, status: 'INACTIVE'});
+                                }
+                            }
                         });
-                    });
-                }).catch(function (e) { toast(e.message || 'Không thể kết nối máy chủ.', true); });
+                    }
+                    showInfo('Chi tiết sản phẩm #' + id, rows, acts);
+                }).catch(function (e) {
+                    toast(e.message || 'Không thể kết nối máy chủ.', true);
+                });
             } else if (action === 'update-order-status') {
                 var selectedOrder = byId(S.orders, id);
                 if (!selectedOrder) return;

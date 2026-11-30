@@ -29,7 +29,7 @@ public class AdminServlet extends HttpServlet {
     private static final List<String> USER_STATUS = Arrays.asList("ACTIVE", "INACTIVE", "BLOCKED");
     private static final List<String> ORDER_STATUS = Arrays.asList("PENDING", "CONFIRMED", "PROCESSING", "SHIPPING", "SHIPPED", "COMPLETED", "CANCELLED");
     private static final List<String> PRODUCT_STATUS = Arrays.asList("ACTIVE", "INACTIVE", "PENDING", "REJECTED", "NEEDS_EDIT");
-    private static final List<String> MODERATION_STATUS = Arrays.asList("ACTIVE", "PENDING", "REJECTED", "NEEDS_EDIT");
+    private static final List<String> MODERATION_STATUS = Arrays.asList("ACTIVE", "INACTIVE", "PENDING", "REJECTED", "NEEDS_EDIT");
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(-[a-z0-9]+)*$");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
     private static final long MAX_MONEY = 999_999_999_999L;
@@ -113,39 +113,7 @@ public class AdminServlet extends HttpServlet {
                     sendJson(resp, true, "Đã xóa người dùng và các dữ liệu liên quan thành công.", id, dao.getStats(), extra);
                 }
                 case "saveProduct" -> {
-                    String name = required(req, "name", "Tên sản phẩm");
-                    String sku = required(req, "sku", "SKU");
-                    if (name.length() > 255) throw new IllegalArgumentException("Tên sản phẩm tối đa 255 ký tự.");
-                    if (sku.length() > 100) throw new IllegalArgumentException("Mã SKU tối đa 100 ký tự.");
-                    int shopId = positiveInt(req.getParameter("shop_id"), "Cửa hàng");
-                    int categoryId = positiveInt(req.getParameter("category_id"), "Danh mục");
-                    // Thêm mới: luôn "chờ duyệt". Chỉ khi sửa mới nhận trạng thái từ form.
-                    String status = id > 0 ? oneOf(req.getParameter("status"), PRODUCT_STATUS, "Trạng thái") : "PENDING";
-                    long price = nonNegativeLong(req.getParameter("price"), "Giá bán");
-                    if (price > MAX_MONEY) throw new IllegalArgumentException("Giá bán vượt giới hạn cho phép.");
-                    long stockValue = nonNegativeLong(req.getParameter("stock"), "Tồn kho");
-                    if (stockValue > Integer.MAX_VALUE) throw new IllegalArgumentException("Số lượng tồn kho quá lớn.");
-
-                    String brand = trim(req.getParameter("brand"));
-                    if (brand.length() > 100) throw new IllegalArgumentException("Thương hiệu tối đa 100 ký tự.");
-                    // Tham số "description" vắng mặt (form sửa với mô tả dài) => giữ nguyên mô tả cũ.
-                    String description = req.getParameter("description") == null ? null : trim(req.getParameter("description"));
-                    if (description != null && description.length() > 5000) throw new IllegalArgumentException("Mô tả tối đa 5000 ký tự.");
-
-                    // Thêm mới: đọc và kiểm tra thông số / tương thích TRƯỚC khi ghi sản phẩm,
-                    // để dữ liệu sai định dạng không tạo ra sản phẩm dở dang.
-                    // Form gửi "specs"/"compat" (thêm mới và sửa). Vắng mặt => không đụng tới dữ liệu cũ.
-                    boolean hasExtras = req.getParameter("specs") != null || req.getParameter("compat") != null;
-                    java.util.List<String[]> newSpecs = hasExtras ? parseSpecs(req.getParameter("specs")) : null;
-                    java.util.List<String[]> newCompats = hasExtras ? parseCompats(req.getParameter("compat")) : null;
-
-                    int savedId = dao.saveProduct(id, name, sku, shopId, categoryId, price, (int) stockValue, status, brand, description);
-                    if (hasExtras) dao.saveProductExtras(savedId, newSpecs, newCompats);
-                    // Trả lại danh sách sản phẩm từ CSDL để giao diện đồng bộ đủ các trường
-                    // (thương hiệu, mô tả, thông số, tương thích...) thay vì tự dựng bản ghi ở client.
-                    Map<String, Object> extra = new LinkedHashMap<>();
-                    extra.put("products", dao.getProducts());
-                    sendJson(resp, true, id > 0 ? "Đã cập nhật sản phẩm thành công." : "Đã thêm sản phẩm, đang chờ duyệt.", savedId, dao.getStats(), extra);
+                    throw new IllegalArgumentException("Admin không có quyền tự thêm hoặc chỉnh sửa nội dung sản phẩm của cửa hàng.");
                 }
                 case "getProductExtras" -> {
                     if (id <= 0) throw new IllegalArgumentException("Thiếu ID sản phẩm.");

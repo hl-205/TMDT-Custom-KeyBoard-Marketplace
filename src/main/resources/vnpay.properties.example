@@ -1,5 +1,5 @@
 vnp_PayUrl=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
 vnp_ReturnUrl=/vnpay-return
-vnp_TmnCode=
-vnp_HashSecret=
+vnp_TmnCode=GBP5J0O8
+vnp_HashSecret=LHWJXMRGBLOEXGWAKQBJFSTXJDAFQTAI
 vnp_ApiUrl=https://sandbox.vnpayment.vn/merchant_webapi/api/transaction

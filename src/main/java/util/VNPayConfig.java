@@ -16,8 +16,8 @@ public class VNPayConfig {
     public static String VNP_PAY_URL = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html";
     public static String VNP_RETURN_URL = "/vnpay-return";
     // Dán mã TmnCode (8 ký tự) và HashSecret từ email VNPAY Sandbox vào đây:
-    public static String VNP_TMN_CODE = "GBP5J0O8";
-    public static String VNP_HASH_SECRET = "***REMOVED***";
+    public static String VNP_TMN_CODE = "";
+    public static String VNP_HASH_SECRET = "";
     public static String VNP_API_URL = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction";
 
     static {

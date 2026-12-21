@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 
 public class GoogleUtils {
     public static final String CLIENT_ID = "1064391969364-2pqn2ve13sl2ok9f5o632ikckq2ns4b1.apps.googleusercontent.com";
-    public static final String CLIENT_SECRET = "***REMOVED***";
+    public static final String CLIENT_SECRET = AppConfig.get("GOOGLE_CLIENT_SECRET");
     // Phải khớp 100% với Authorized redirect URIs trên Google Cloud Console
     public static final String REDIRECT_URI = "http://localhost:8080/KeebHub/login-google";
 
